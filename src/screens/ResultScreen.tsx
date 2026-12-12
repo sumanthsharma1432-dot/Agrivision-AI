@@ -24,8 +24,12 @@ export function ResultScreen() {
 
   const selectedScan = scans.find((s) => s.id === selectedScanId);
 
-  // Use currentDetection (from a fresh scan) or fall back to a historical scan
-  const detection = currentDetection;
+  // Use the current detection only for the scan currently selected.
+  const detection =
+    currentDetection &&
+    (!selectedScanId || currentDetection.scanId === selectedScanId)
+      ? currentDetection
+      : null;
 
   const crop = detection?.crop ?? selectedScan?.crop ?? '—';
   const disease = detection?.disease ?? selectedScan?.disease ?? '—';
@@ -34,7 +38,7 @@ export function ResultScreen() {
     'Symptom data not available for this scan',
   ];
   const fieldName = detection?.fieldName ?? null;
-  const imageUrl = detection?.imageUrl ?? null;
+  const imageUrl = detection?.imageUrl ?? selectedScan?.thumbnail ?? null;
   const scanId = detection?.scanId ?? selectedScanId ?? '—';
   const isMock = detection?.isMock ?? true;
 

@@ -27,16 +27,10 @@ All user data (Fields, Scans) is strictly isolated using user scoping.`,
   ],
   components: {
     securitySchemes: {
-      HeaderUserId: {
-        type: 'apiKey',
-        in: 'header',
-        name: 'x-user-id',
-        description: 'User ID header for resource scoping (e.g., user_alice_01, user_carlos_02)'
-      },
       BearerAuth: {
         type: 'http',
         scheme: 'bearer',
-        description: 'Bearer token where token value is the user ID'
+        description: 'Supabase access token for the signed-in user'
       }
     },
     schemas: {
@@ -194,7 +188,7 @@ All user data (Fields, Scans) is strictly isolated using user scoping.`,
     }
   },
   security: [
-    { HeaderUserId: [] },
+    { BearerAuth: [] },
     { BearerAuth: [] }
   ],
   paths: {
@@ -540,7 +534,7 @@ docsRouter.get('/', (req: Request, res: Response) => {
     openapi_spec: '/api/docs/openapi.json',
     endpoints_count: Object.keys(OPENAPI_SPEC.paths).length,
     base_url: req.protocol + '://' + req.get('host'),
-    auth_instruction: 'Provide x-user-id: <user_id> or Authorization: Bearer <user_id> on all protected requests.',
+    auth_instruction: 'Provide a Supabase access token in the Authorization: Bearer <access_token> header on protected requests.',
     primary_scan_workflow: 'POST /api/agent/analyze-crop-scan'
   });
 });

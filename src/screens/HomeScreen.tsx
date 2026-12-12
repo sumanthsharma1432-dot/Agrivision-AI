@@ -8,12 +8,9 @@ import {
   History,
   Settings,
   MapPin,
-  Droplets,
-  Thermometer,
   MapPinned,
 } from 'lucide-react';
 import { useApp } from '@/context/AppContext';
-import { MOCK_WEATHER } from '@/data/mockData';
 import { SeverityBadge } from '@/components/ui/SeverityBadge';
 import { BottomNav } from '@/components/ui/BottomNav';
 
@@ -34,7 +31,7 @@ export function HomeScreen() {
             <h1 className="text-2xl font-bold text-white">{user?.fullName ?? 'Farmer'}</h1>
             <p className="text-primary-200 text-xs mt-1 flex items-center gap-1">
               <MapPin className="w-3 h-3" />
-              {user?.location ?? MOCK_WEATHER.location}
+              {user?.location ?? 'Location unavailable'}
             </p>
           </div>
           <button
@@ -70,32 +67,8 @@ export function HomeScreen() {
               <CloudSun className="w-5 h-5 text-accent-500" />
               <h2 className="font-semibold text-neutral-900">Weather Today</h2>
             </div>
-            <span className="text-xs text-neutral-400 flex items-center gap-1">
-              <MapPin className="w-3 h-3" />
-              {MOCK_WEATHER.location}
-            </span>
           </div>
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <span className="text-4xl font-bold text-neutral-900">{MOCK_WEATHER.temperature}°</span>
-              <div>
-                <p className="text-sm font-medium text-neutral-700">{MOCK_WEATHER.condition}</p>
-                <p className="text-xs text-neutral-400">Mock data — weather API coming soon</p>
-              </div>
-            </div>
-            <div className="flex gap-4">
-              <div className="text-center">
-                <Droplets className="w-5 h-5 text-primary-500 mx-auto mb-1" />
-                <p className="text-xs font-semibold text-neutral-700">{MOCK_WEATHER.humidity}%</p>
-                <p className="text-[10px] text-neutral-400">Humidity</p>
-              </div>
-              <div className="text-center">
-                <Thermometer className="w-5 h-5 text-danger-500 mx-auto mb-1" />
-                <p className="text-xs font-semibold text-neutral-700">{MOCK_WEATHER.rainfallChance}%</p>
-                <p className="text-[10px] text-neutral-400">Rain</p>
-              </div>
-            </div>
-          </div>
+          <p className="text-sm text-neutral-500">Weather unavailable until a weather service is connected.</p>
         </div>
 
         {/* Crop health summary */}

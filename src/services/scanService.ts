@@ -1,6 +1,9 @@
 import { supabase } from '@/lib/supabase';
 import type { ScanRecord } from '@/types';
 
+const SCAN_PHOTO_BUCKET = 'scan-photos';
+const SIGNED_URL_SECONDS = 60 * 60;
+
 export interface ScanInsertInput {
   fieldId: string | null;
   crop: string;
@@ -20,20 +23,69 @@ export interface ScanUpdateInput {
   imageUrl?: string | null;
 }
 
-function mapRow(row: Record<string, unknown>): ScanRecord {
+async function getSignedPhotoUrl(path: string | null): Promise<string | null> {
+  if (!path) return null;
+
+  const { data, error } = await supabase.storage
+    .from(SCAN_PHOTO_BUCKET)
+    .createSignedUrl(path, SIGNED_URL_SECONDS);
+
+  if (error) {
+    console.error('Failed to create scan photo URL:', error.message);
+    return null;
+  }
+
+  return data.signedUrl;
+}
+
+async function mapRow(row: Record<string, unknown>): Promise<ScanRecord> {
   return {
     id: row.id as string,
     crop: row.crop as string,
     disease: row.disease as string,
     confidence: row.confidence as number,
     date: row.created_at as string,
-    thumbnail: (row.image_url as string | null) ?? null,
+    thumbnail: await getSignedPhotoUrl((row.image_url as string | null) ?? null),
     severity: ((row.severity as string) === 'unknown' ? 'moderate' : row.severity) as ScanRecord['severity'],
     status: 'analyzed' as const,
   };
 }
 
 export async function createScan(input: ScanInsertInput): Promise<ScanRecord> {
+  let imagePath: string | null = null;
+
+  if (input.imageUrl) {
+    const {
+      data: { user },
+      error: userError,
+    } = await supabase.auth.getUser();
+
+    if (userError || !user) {
+      throw new Error('You must be signed in to save a scan photo.');
+    }
+
+    const imageMatch = input.imageUrl.match(/^data:(image\/[\w.+-]+);base64,/);
+    if (!imageMatch) {
+      throw new Error('The scan photo has an invalid image format.');
+    }
+
+    const mimeType = imageMatch[1].toLowerCase();
+    const extension = mimeType.split('/')[1] === 'jpeg' ? 'jpg' : mimeType.split('/')[1];
+    const imageBlob = await fetch(input.imageUrl).then((response) => response.blob());
+    imagePath = `${user.id}/${crypto.randomUUID()}.${extension}`;
+
+    const { error: uploadError } = await supabase.storage
+      .from(SCAN_PHOTO_BUCKET)
+      .upload(imagePath, imageBlob, {
+        contentType: mimeType,
+        upsert: false,
+      });
+
+    if (uploadError) {
+      throw new Error(`Unable to upload scan photo: ${uploadError.message}`);
+    }
+  }
+
   const { data, error } = await supabase
     .from('scans')
     .insert({
@@ -43,12 +95,15 @@ export async function createScan(input: ScanInsertInput): Promise<ScanRecord> {
       confidence: input.confidence,
       symptoms: input.symptoms,
       severity: input.severity,
-      image_url: input.imageUrl,
+      image_url: imagePath,
     })
     .select('id, crop, disease, confidence, severity, image_url, created_at')
     .single();
 
   if (error) {
+    if (imagePath) {
+      await supabase.storage.from(SCAN_PHOTO_BUCKET).remove([imagePath]);
+    }
     throw new Error(error.message);
   }
 
@@ -65,7 +120,7 @@ export async function fetchScans(): Promise<ScanRecord[]> {
     throw new Error(error.message);
   }
 
-  return (data ?? []).map(mapRow);
+  return Promise.all((data ?? []).map(mapRow));
 }
 
 export async function fetchScan(id: string): Promise<ScanRecord | null> {

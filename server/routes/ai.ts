@@ -9,6 +9,10 @@
 import { GoogleGenAI } from '@google/genai';
 import { Request, Response, Router } from 'express';
 import { db } from '../db/database.ts';
+import {
+  requireSupabaseSession,
+  type SupabaseAuthenticatedRequest,
+} from '../middleware/supabaseAuth.ts';
 
 export const aiRouter = Router();
 
@@ -30,6 +34,189 @@ interface DiagnosticRequest {
   field_conditions?: string;
   disease_id?: string;
 }
+
+interface ImageDetectionRequest {
+  image?: string;
+}
+
+const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+const ALLOWED_IMAGE_TYPES = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/gif',
+]);
+const imageRequestTimes = new Map<string, number[]>();
+const IMAGE_RATE_LIMIT = 10;
+const IMAGE_RATE_WINDOW_MS = 15 * 60 * 1000;
+
+function requireConfiguredOrigin(req: Request, res: Response, next: () => void) {
+  const configuredOrigins = (process.env.CORS_ORIGIN || '')
+    .split(',')
+    .map((origin) => origin.trim().replace(/\/$/, ''))
+    .filter(Boolean);
+  const requestOrigin = req.get('origin')?.trim().replace(/\/$/, '');
+
+  if (!requestOrigin || configuredOrigins.length === 0 || !configuredOrigins.includes(requestOrigin)) {
+    return res.status(403).json({
+      error: 'Forbidden',
+      message: 'This request origin is not allowed.',
+    });
+  }
+
+  return next();
+}
+
+function limitImageRequests(
+  req: SupabaseAuthenticatedRequest,
+  res: Response,
+  next: () => void
+) {
+  const userId = req.supabaseUser?.id;
+  if (!userId) {
+    return res.status(401).json({
+      error: 'Unauthorized',
+      message: 'A valid signed-in session is required.',
+    });
+  }
+
+  const now = Date.now();
+  const recentRequests = (imageRequestTimes.get(userId) || []).filter(
+    (timestamp) => now - timestamp < IMAGE_RATE_WINDOW_MS
+  );
+
+  if (recentRequests.length >= IMAGE_RATE_LIMIT) {
+    const retryAfterSeconds = Math.ceil(
+      (IMAGE_RATE_WINDOW_MS - (now - recentRequests[0])) / 1000
+    );
+    res.set('Retry-After', String(retryAfterSeconds));
+    return res.status(429).json({
+      error: 'Too Many Requests',
+      message: 'Image analysis request limit reached. Please try again later.',
+    });
+  }
+
+  recentRequests.push(now);
+  imageRequestTimes.set(userId, recentRequests);
+  return next();
+}
+
+function parseImageDataUrl(image: string) {
+  const match = image.match(/^data:(image\/[\w.+-]+);base64,(.+)$/);
+  if (!match || !ALLOWED_IMAGE_TYPES.has(match[1].toLowerCase())) return null;
+
+  const base64 = match[2];
+  if (!/^[A-Za-z0-9+/]*={0,2}$/.test(base64) || base64.length % 4 !== 0) {
+    return null;
+  }
+
+  const padding = base64.endsWith('==') ? 2 : base64.endsWith('=') ? 1 : 0;
+  const byteLength = (base64.length * 3) / 4 - padding;
+  if (byteLength > MAX_IMAGE_BYTES) return 'TOO_LARGE' as const;
+
+  return {
+    mimeType: match[1],
+    data: base64,
+  };
+}
+
+aiRouter.post(
+  '/analyze-image',
+  requireConfiguredOrigin,
+  requireSupabaseSession,
+  limitImageRequests,
+  async (req: SupabaseAuthenticatedRequest, res: Response) => {
+  const body = req.body as ImageDetectionRequest | undefined;
+  const image = typeof body?.image === 'string' ? body.image : undefined;
+  const imageData = image ? parseImageDataUrl(image) : null;
+
+  if (imageData === 'TOO_LARGE') {
+    return res.status(413).json({
+      status: 'UNABLE_TO_IDENTIFY',
+      message: 'The uploaded image is too large. Please use an image under 8 MB.',
+    });
+  }
+
+  if (!imageData) {
+    return res.status(400).json({
+      status: 'UNABLE_TO_IDENTIFY',
+      message: 'Please provide a valid uploaded image.',
+    });
+  }
+
+  const ai = getGeminiClient();
+  if (!ai) {
+    return res.status(503).json({
+      status: 'UNABLE_TO_IDENTIFY',
+      message: 'Image analysis is unavailable because the server AI key is not configured.',
+    });
+  }
+
+  try {
+    const response = await ai.models.generateContent({
+      model: 'gemini-2.5-flash',
+      contents: [
+        {
+          role: 'user',
+          parts: [
+            { inlineData: imageData },
+            {
+              text: `Analyze this uploaded image for crop scanning. Return only valid JSON with this exact shape:
+{"isPlant":true,"confidence":0,"crop":"","disease":"","symptoms":[]}
+
+Rules:
+- Set isPlant false when the image is not clearly a plant or crop.
+- Set confidence from 0 to 100 based on visual certainty.
+- If the plant, crop, or disease cannot be identified with at least 70 confidence, use empty strings and an empty symptoms array.
+- Do not guess. Do not infer from a user-selected crop or field.
+- A healthy plant may use disease "Healthy — No Disease Detected" only when that conclusion is visually clear.
+- Do not include treatments, prevention advice, or other prose.`,
+            },
+          ],
+        },
+      ],
+    });
+
+    const rawText = response.text?.trim() || '';
+    const jsonText = rawText.replace(/^```json\s*|\s*```$/g, '');
+    const result = JSON.parse(jsonText) as {
+      isPlant?: boolean;
+      confidence?: number;
+      crop?: string;
+      disease?: string;
+      symptoms?: string[];
+    };
+
+    const confidence = typeof result.confidence === 'number' ? result.confidence : 0;
+    const isIdentified =
+      result.isPlant === true &&
+      confidence >= 70 &&
+      Boolean(result.crop?.trim()) &&
+      Boolean(result.disease?.trim());
+
+    if (!isIdentified) {
+      return res.json({
+        status: 'UNABLE_TO_IDENTIFY',
+        message: 'Unable to identify a plant or crop with enough confidence.',
+      });
+    }
+
+    return res.json({
+      status: 'IDENTIFIED',
+      crop: result.crop!.trim(),
+      disease: result.disease!.trim(),
+      confidence,
+      symptoms: Array.isArray(result.symptoms) ? result.symptoms : [],
+    });
+  } catch (error) {
+    console.error('Image analysis error:', error);
+    return res.status(502).json({
+      status: 'UNABLE_TO_IDENTIFY',
+      message: 'Unable to identify this image. Please try a clearer plant photo.',
+    });
+  }
+  }
+);
 
 aiRouter.post('/diagnose-consult', async (req: Request, res: Response) => {
   try {

@@ -35,17 +35,17 @@ async function startServer() {
       allowedHeaders: [
         'Content-Type',
         'Authorization',
-        'x-user-id',
         'Accept',
         'Origin',
         'X-Requested-With'
       ],
-      exposedHeaders: ['x-user-id', 'Content-Range', 'X-Total-Count']
+      exposedHeaders: ['Content-Range', 'X-Total-Count']
     })
   );
   app.options('*', cors());
 
   // 2. Body parsers with generous limit for high-res base64 crop images
+  app.use('/api/ai/analyze-image', express.json({ limit: '10mb' }));
   app.use(express.json({ limit: '50mb' }));
   app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 

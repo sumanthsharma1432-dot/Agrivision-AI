@@ -7,7 +7,7 @@ const OTP_LENGTH = 6;
 const RESEND_SECONDS = 30;
 
 export function OtpScreen() {
-  const { navigate, goBack, pendingAuth, setPendingAuth, setAuthError } = useApp();
+  const { navigate, goBack, pendingAuth, setPendingAuth, setAuthError, setUser } = useApp();
   const [digits, setDigits] = useState<string[]>(Array(OTP_LENGTH).fill(''));
   const [error, setError] = useState('');
   const [isNetworkError, setIsNetworkError] = useState(false);
@@ -72,6 +72,7 @@ export function OtpScreen() {
 
     try {
       const result = await authService.verifyOTP(phone, code, fullName);
+      setUser(result.user);
       setPendingAuth(null);
       setAuthError(null);
       navigate('home');

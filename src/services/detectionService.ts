@@ -1,10 +1,4 @@
-// Detection Service Abstraction
-//
-// This interface defines the contract for crop disease detection.
-// The current implementation is a MOCK that returns placeholder data.
-// To connect the real disease detection backend, implement this interface
-// with a real provider (e.g. an edge function calling a ML model) and
-// swap the export at the bottom of this file.
+import { supabase } from '@/lib/supabase';
 
 export interface DetectionResult {
   crop: string;
@@ -24,96 +18,65 @@ export interface DetectionService {
   detectCropDisease(image: string): Promise<DetectionResult>;
 }
 
-// ─── MOCK IMPLEMENTATION (development only) ──────────────────────────
-//
-// The data below is clearly labeled mock data. It does NOT use a real AI
-// model. Every result is randomly selected from a small set of predefined
-// crop/disease combinations. Replace this with a real provider before
-// production use.
+interface ImageAnalysisResponse {
+  status?: 'IDENTIFIED' | 'UNABLE_TO_IDENTIFY';
+  message?: string;
+  crop?: string;
+  disease?: string;
+  confidence?: number;
+  symptoms?: string[];
+}
 
-const MOCK_DETECTIONS: DetectionResult[] = [
-  {
-    crop: 'Tomato',
-    disease: 'Early Blight',
-    confidence: 87,
-    symptoms: [
-      'Dark brown spots with concentric rings on lower leaves',
-      'Yellowing and wilting of affected leaves',
-      'Lesions may develop on stems and fruits',
-    ],
-  },
-  {
-    crop: 'Tomato',
-    disease: 'Late Blight',
-    confidence: 91,
-    symptoms: [
-      'Water-soaked lesions on leaves that turn dark brown',
-      'White fungal growth on undersides of leaves',
-      'Firm, dark brown patches on fruits',
-    ],
-  },
-  {
-    crop: 'Maize',
-    disease: 'Northern Corn Leaf Blight',
-    confidence: 84,
-    symptoms: [
-      'Cigar-shaped grayish-green lesions on leaves',
-      'Lesions enlarge and turn tan to brown',
-      'Severe infection causes leaf necrosis',
-    ],
-  },
-  {
-    crop: 'Cassava',
-    disease: 'Cassava Mosaic Disease',
-    confidence: 78,
-    symptoms: [
-      'Yellow-green mosaic pattern on leaves',
-      'Leaf distortion and reduced leaf size',
-      'Stunted plant growth',
-    ],
-  },
-  {
-    crop: 'Pepper',
-    disease: 'Anthracnose',
-    confidence: 81,
-    symptoms: [
-      'Sunken, water-soaked lesions on fruits',
-      'Pink to orange spore masses on lesions',
-      'Leaf yellowing and premature fruit drop',
-    ],
-  },
-  {
-    crop: 'Rice',
-    disease: 'Rice Blast',
-    confidence: 89,
-    symptoms: [
-      'Diamond-shaped lesions on leaves with gray centers',
-      'Neck and node rot on panicles',
-      'Reduced grain filling and yield loss',
-    ],
-  },
-  {
-    crop: 'Tomato',
-    disease: 'Healthy — No Disease Detected',
-    confidence: 95,
-    symptoms: [
-      'No visible disease symptoms detected',
-      'Leaves appear healthy and green',
-      'No lesions, spots, or discoloration present',
-    ],
-  },
-];
+const detectionService: DetectionService = {
+  async detectCropDisease(image: string): Promise<DetectionResult> {
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
 
-const mockDetectionService: DetectionService = {
-  async detectCropDisease(_image: string): Promise<DetectionResult> {
-    // Simulate network/model processing delay
-    await new Promise((resolve) => setTimeout(resolve, 2500));
+    if (!session?.access_token) {
+      throw new DetectionError('You must be signed in to analyze an image.');
+    }
 
-    // Return a random mock detection — NOT real AI analysis
-    const idx = Math.floor(Math.random() * MOCK_DETECTIONS.length);
-    return MOCK_DETECTIONS[idx];
+    const response = await fetch('/api/ai/analyze-image', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${session.access_token}`,
+      },
+      body: JSON.stringify({ image }),
+    });
+
+    let data: ImageAnalysisResponse;
+    try {
+      data = (await response.json()) as ImageAnalysisResponse;
+    } catch {
+      throw new DetectionError('Unable to identify the image. Please try again.');
+    }
+
+    if (!response.ok) {
+      throw new DetectionError(
+        data.message || 'Image analysis is temporarily unavailable.'
+      );
+    }
+
+    if (
+      data.status !== 'IDENTIFIED' ||
+      !data.crop ||
+      !data.disease ||
+      typeof data.confidence !== 'number'
+    ) {
+      throw new DetectionError(
+        data.message || 'Unable to identify this image. Please upload a clear photo of a plant.'
+      );
+    }
+
+    return {
+      crop: data.crop,
+      disease: data.disease,
+      confidence: data.confidence,
+      symptoms: Array.isArray(data.symptoms) ? data.symptoms : [],
+    };
   },
 };
 
-// Export the active service. Swap this with a real implementation when ready.
-export const detectionService: DetectionService = mockDetectionService;
+export { detectionService };

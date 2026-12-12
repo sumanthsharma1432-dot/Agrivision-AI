@@ -15,7 +15,6 @@ import type {
   DetectionResult,
 } from '@/types';
 
-import { MOCK_SCANS } from '@/data/mockData';
 import { authService } from '@/services/authService';
 import { fetchFields } from '@/services/fieldService';
 import { fetchScans } from '@/services/scanService';
@@ -38,6 +37,7 @@ interface AppContextValue {
   goBack: () => void;
 
   user: UserProfile | null;
+  setUser: (user: UserProfile | null) => void;
   isAuthenticated: boolean;
   authLoading: boolean;
   authError: string | null;
@@ -114,7 +114,7 @@ export function AppProvider({
     useState<PendingAuth | null>(null);
 
   const [scans, setScans] =
-    useState<ScanRecord[]>(MOCK_SCANS);
+    useState<ScanRecord[]>([]);
 
   const [selectedScanId, setSelectedScanId] =
     useState<string | null>(null);
@@ -379,7 +379,7 @@ export function AppProvider({
 
     setFields([]);
 
-    setScans(MOCK_SCANS);
+    setScans([]);
 
     setCurrentDetection(null);
 
@@ -420,6 +420,8 @@ export function AppProvider({
         goBack,
 
         user,
+
+        setUser,
 
         isAuthenticated:
           user !== null,

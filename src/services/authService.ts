@@ -63,12 +63,6 @@ export interface AuthService {
 }
 
 /* -------------------------------------------------- */
-/* CONFIGURATION */
-/* -------------------------------------------------- */
-
-const DEMO_OTP = '123456';
-
-/* -------------------------------------------------- */
 /* PHONE HELPERS */
 /* -------------------------------------------------- */
 
@@ -192,9 +186,9 @@ async function createProfile(
 
 async function getAuthenticatedUser() {
   const {
-    data: { session },
+    data: { user },
     error,
-  } = await supabase.auth.getSession();
+  } = await supabase.auth.getUser();
 
   if (error) {
     throw new AuthError(
@@ -203,11 +197,7 @@ async function getAuthenticatedUser() {
     );
   }
 
-  if (!session?.user) {
-    return null;
-  }
-
-  return session.user;
+  return user;
 }
 
 /* -------------------------------------------------- */
@@ -216,7 +206,7 @@ async function getAuthenticatedUser() {
 
 const supabaseAuthService: AuthService = {
   /* ---------------------------------------------- */
-  /* SEND DEMO OTP */
+  /* SEND SUPABASE PHONE OTP */
   /* ---------------------------------------------- */
 
   async sendOTP(phone: string): Promise<SendOTPResult> {
@@ -230,50 +220,19 @@ const supabaseAuthService: AuthService = {
     const normalized = normalizePhone(phone);
 
     try {
-      sessionStorage.setItem(
-        'agrivision_pending_phone',
-        normalized
-      );
+      const { error } = await supabase.auth.signInWithOtp({
+        phone: normalized,
+        options: { shouldCreateUser: true },
+      });
 
-      /*
-       * Check whether we already have a Supabase session.
-       */
-      const {
-        data: { session },
-      } = await supabase.auth.getSession();
-
-      /*
-       * For this hackathon/demo we use anonymous
-       * Supabase authentication.
-       */
-      if (!session?.user) {
-        const {
-          data,
-          error,
-        } = await supabase.auth.signInAnonymously();
-
-        if (error) {
-          console.error(
-            'Anonymous authentication error:',
-            error
-          );
-
-          throw new AuthError(
-            'OTP_SEND_FAILED',
-            error.message
-          );
-        }
-
-        if (!data.session?.user) {
-          throw new AuthError(
-            'NOT_AUTHENTICATED',
-            'Could not create authentication session.'
-          );
-        }
+      if (error) {
+        throw new AuthError('OTP_SEND_FAILED', error.message);
       }
 
+      sessionStorage.setItem('agrivision_pending_phone', normalized);
+
       return {
-        messageId: 'demo-otp',
+        messageId: null,
       };
     } catch (err) {
       if (err instanceof AuthError) {
@@ -290,7 +249,7 @@ const supabaseAuthService: AuthService = {
   },
 
   /* ---------------------------------------------- */
-  /* VERIFY DEMO OTP */
+  /* VERIFY SUPABASE PHONE OTP */
   /* ---------------------------------------------- */
 
   async verifyOTP(
@@ -305,49 +264,23 @@ const supabaseAuthService: AuthService = {
       );
     }
 
-    if (otp !== DEMO_OTP) {
-      throw new AuthError(
-        'OTP_VERIFY_FAILED',
-        'Invalid code. For this demo, enter 123456.'
-      );
-    }
-
     const normalized = normalizePhone(phone);
 
     try {
-      /*
-       * Get the current Supabase session.
-       */
-      let authUser = await getAuthenticatedUser();
+      const { data, error } = await supabase.auth.verifyOtp({
+        phone: normalized,
+        token: otp,
+        type: 'sms',
+      });
 
-      /*
-       * If the session disappeared, recreate the
-       * anonymous session.
-       */
-      if (!authUser) {
-        const {
-          data,
-          error,
-        } = await supabase.auth.signInAnonymously();
-
-        if (error) {
-          throw new AuthError(
-            'NOT_AUTHENTICATED',
-            error.message
-          );
-        }
-
-        if (!data.session?.user) {
-          throw new AuthError(
-            'NOT_AUTHENTICATED',
-            'Authentication session could not be created.'
-          );
-        }
-
-        authUser = data.session.user;
+      if (error || !data.user) {
+        throw new AuthError(
+          'OTP_VERIFY_FAILED',
+          error?.message || 'The verification code is invalid or expired.'
+        );
       }
 
-      const userId = authUser.id;
+      const userId = data.user.id;
 
       /*
        * Check whether this user already has a profile.

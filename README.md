@@ -1,44 +1,39 @@
-# CareCrop Unified
+# AgriVision AI / CareCrop Unified
 
-One project that combines the CareCrop mobile-style interface with the AgriVision AI Studio backend.
+A prototype crop-support app with a React interface, Supabase phone sign-in and storage, and a server-side Gemini image-analysis endpoint.
 
-## What is included
+## Current status
 
-- CareCrop screens, navigation, scan history, fields, and Supabase integration.
-- A local AgriVision API server with verified crop-disease knowledge.
-- Gemini-backed responses in the **AI Assistant** screen. The Gemini key stays on the server and is never sent to the browser.
+The project code includes field management, image analysis, scan history, private scan-photo storage, and API authentication. Type checking and the production build have passed in the local workspace. Live Supabase, Gemini, migration, and cross-user storage checks still need to be run with your own service configuration.
 
-## First-time setup
+Image analysis can be uncertain. Treat results as guidance for a prototype, not as a confirmed diagnosis. Do not rely on unreviewed treatment advice.
 
-1. Open this folder in VS Code.
-2. Create a file named `.env.local` in this folder. Use `.env.example` as the template.
-3. Add your Gemini key:
+## Quick start
 
-   ```env
-   GEMINI_API_KEY=your_key_here
-   ```
-
-4. Copy these two values from the `.env` file of the original `carecrop-ai` project. They are required for the existing CareCrop login, fields, and scan history to start:
-
-   ```env
-   VITE_SUPABASE_URL=your_supabase_project_url
-   VITE_SUPABASE_ANON_KEY=your_supabase_anon_key
-   ```
-
-5. In the VS Code terminal, run:
+1. Install Node.js and npm.
+2. Copy `.env.example` to `.env.local` and fill in the values from your Supabase and Google AI Studio projects. Keep `.env.local` private.
+3. Configure Phone sign-in and an SMS provider in Supabase, then apply the migrations in `supabase/migrations/`.
+4. In PowerShell, run:
 
    ```powershell
-   npm.cmd install
+   npm.cmd ci
    npm.cmd run dev
    ```
 
-## Open the app
+5. Open `http://localhost:5173`. The API health endpoint is `http://localhost:3001/api/health`.
 
-- CareCrop interface: `http://localhost:5173`
-- Private AI API health check: `http://localhost:3001/api/health`
+For exact setup steps, environment-variable meanings, migration commands, security notes, and manual checks, read [SETUP_AND_CONFIGURATION.md](SETUP_AND_CONFIGURATION.md).
 
-Keep the terminal open while using the app. Press `Ctrl + C` to stop both servers.
+## Checks
 
-## Important security note
+```powershell
+npm.cmd run typecheck
+npm.cmd run build
+npm.cmd run lint
+```
 
-Never upload `.env.local`, never commit it to GitHub, and never place `GEMINI_API_KEY` in a `src/` file or a variable starting with `VITE_`.
+The full lint command has known older failures in unrelated files; check the latest project status before treating lint as clean.
+
+## Secrets
+
+Never commit `.env.local`, Gemini keys, Supabase secret/service-role keys, or real user data. Only use a Supabase publishable/anon key in the browser, protected by Row Level Security. Keep `GEMINI_API_KEY` on the server.

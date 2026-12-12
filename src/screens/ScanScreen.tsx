@@ -16,6 +16,7 @@ export function ScanScreen() {
     pendingScanCrop,
     setPendingScanCrop,
     pendingScanField,
+    setPendingScanField,
     pendingScanFieldId,
     setPendingScanFieldId,
     fields,
@@ -56,6 +57,7 @@ export function ScanScreen() {
   const canAnalyze = pendingScanImage && pendingScanCrop && pendingScanField && !analyzing;
 
   const handleSelectField = (fieldId: string, fieldName: string, fieldCrop: string) => {
+    setPendingScanField(fieldName);
     setPendingScanFieldId(fieldId);
     setPendingScanCrop(fieldCrop);
   };
@@ -73,41 +75,34 @@ export function ScanScreen() {
         detection.confidence >= 85 ? 'high' :
         detection.confidence >= 70 ? 'moderate' : 'low';
 
-      let scanId = '';
-      try {
-        const scan = await createScan({
-          fieldId: pendingScanFieldId,
-          crop: pendingScanCrop,
-          disease: detection.disease,
-          confidence: detection.confidence,
-          symptoms: detection.symptoms,
-          severity,
-          imageUrl: null,
-        });
-        scanId = scan.id;
+      const scan = await createScan({
+        fieldId: pendingScanFieldId,
+        crop: detection.crop,
+        disease: detection.disease,
+        confidence: detection.confidence,
+        symptoms: detection.symptoms,
+        severity,
+        imageUrl: pendingScanImage,
+      });
 
-        if (pendingScanFieldId) {
-          await updateFieldLastScan(pendingScanFieldId, severity);
-        }
-
-        await refreshScans();
-        await refreshFields();
-      } catch {
-        // If DB save fails, still show results with a generated ID
-        scanId = `scan-${Date.now()}`;
+      if (pendingScanFieldId) {
+        await updateFieldLastScan(pendingScanFieldId, severity);
       }
 
+      await refreshScans();
+      await refreshFields();
+
       const result: DetectionResult = {
-        scanId,
-        crop: pendingScanCrop,
+        scanId: scan.id,
+        crop: detection.crop,
         disease: detection.disease,
         confidence: detection.confidence,
         symptoms: detection.symptoms,
         fieldName: pendingScanField,
         fieldId: pendingScanFieldId,
-        imageUrl: pendingScanImage,
+        imageUrl: scan.thumbnail ?? pendingScanImage,
         createdAt: new Date().toISOString(),
-        isMock: true,
+        isMock: false,
       };
 
       setCurrentDetection(result);
@@ -116,7 +111,9 @@ export function ScanScreen() {
       setError(
         err instanceof DetectionError
           ? err.message
-          : 'Analysis failed. Please check your connection and try again.'
+          : err instanceof Error
+            ? err.message
+            : 'Unable to save the scan. Please try again.'
       );
     } finally {
       setAnalyzing(false);
