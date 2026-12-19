@@ -46,13 +46,11 @@ function AppContent() {
     );
   }
 
-  let screen = currentScreen;
-  if (!isAuthenticated && screen !== 'welcome' && screen !== 'otp') {
-    screen = 'welcome';
-  }
+   const screen = currentScreen === 'welcome' || currentScreen === 'otp' ? 'home' : currentScreen;
 
   const ScreenComponent = SCREENS[screen];
   return <ScreenComponent />;
+
 }
 
 function App() {
