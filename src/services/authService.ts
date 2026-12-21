@@ -2,10 +2,11 @@ import { supabase } from '@/lib/supabase';
 import type { UserProfile } from '@/types';
 
 export type AuthErrorCode =
-  | 'INVALID_PHONE'
+  | 'INVALID_EMAIL'
+  | 'INVALID_PASSWORD'
   | 'INVALID_NAME'
-  | 'OTP_SEND_FAILED'
-  | 'OTP_VERIFY_FAILED'
+  | 'SIGNUP_FAILED'
+  | 'SIGNIN_FAILED'
   | 'PROFILE_CREATE_FAILED'
   | 'PROFILE_FETCH_FAILED'
   | 'NOT_AUTHENTICATED'
@@ -22,28 +23,15 @@ export class AuthError extends Error {
   }
 }
 
-export interface SendOTPResult {
-  messageId: string | null;
-}
-
-export interface VerifyOTPResult {
-  user: UserProfile;
-  isNewUser: boolean;
-}
-
 export interface AuthState {
   user: UserProfile | null;
   isLoading: boolean;
 }
 
 export interface AuthService {
-  sendOTP(phone: string): Promise<SendOTPResult>;
+  signUp(email: string, password: string, fullName: string): Promise<UserProfile>;
 
-  verifyOTP(
-    phone: string,
-    otp: string,
-    fullName?: string
-  ): Promise<VerifyOTPResult>;
+  signIn(email: string, password: string): Promise<UserProfile>;
 
   getCurrentUser(): Promise<UserProfile | null>;
 
@@ -63,27 +51,17 @@ export interface AuthService {
 }
 
 /* -------------------------------------------------- */
-/* PHONE HELPERS */
+/* VALIDATION HELPERS                                  */
 /* -------------------------------------------------- */
 
-function normalizePhone(phone: string): string {
-  let cleaned = phone.replace(/[\s\-()]/g, '');
+const MIN_PASSWORD_LENGTH = 6;
 
-  if (!cleaned.startsWith('+')) {
-    if (cleaned.startsWith('91') && cleaned.length === 12) {
-      cleaned = '+' + cleaned;
-    } else if (cleaned.length === 10) {
-      cleaned = '+91' + cleaned;
-    } else {
-      cleaned = '+' + cleaned;
-    }
-  }
-
-  return cleaned;
+function validateEmail(email: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
 }
 
-function validatePhone(phone: string): boolean {
-  return /^\+\d{10,15}$/.test(normalizePhone(phone));
+function validatePassword(password: string): boolean {
+  return password.length >= MIN_PASSWORD_LENGTH;
 }
 
 function validateName(name: string): boolean {
@@ -91,7 +69,7 @@ function validateName(name: string): boolean {
 }
 
 /* -------------------------------------------------- */
-/* PROFILE */
+/* PROFILE                                             */
 /* -------------------------------------------------- */
 
 async function fetchProfile(
@@ -100,7 +78,7 @@ async function fetchProfile(
   const { data, error } = await supabase
     .from('profiles')
     .select(
-      'id, full_name, phone, farm_name, location, created_at'
+      'id, full_name, phone, email, farm_name, location, created_at'
     )
     .eq('id', userId)
     .maybeSingle();
@@ -129,23 +107,23 @@ async function fetchProfile(
 }
 
 /* -------------------------------------------------- */
-/* CREATE PROFILE */
+/* CREATE PROFILE                                      */
 /* -------------------------------------------------- */
 
 async function createProfile(
   userId: string,
   fullName: string,
-  phone: string
+  email: string
 ): Promise<UserProfile> {
   const { data, error } = await supabase
     .from('profiles')
     .insert({
       id: userId,
       full_name: fullName,
-      phone,
+      email,
     })
     .select(
-      'id, full_name, phone, farm_name, location, created_at'
+      'id, full_name, phone, email, farm_name, location, created_at'
     )
     .single();
 
@@ -181,7 +159,7 @@ async function createProfile(
 }
 
 /* -------------------------------------------------- */
-/* GET AUTHENTICATED SUPABASE USER */
+/* GET AUTHENTICATED SUPABASE USER                     */
 /* -------------------------------------------------- */
 
 async function getAuthenticatedUser() {
@@ -200,152 +178,114 @@ async function getAuthenticatedUser() {
   return user;
 }
 
+function toAuthError(err: unknown, fallbackCode: AuthErrorCode, fallbackMessage: string): AuthError {
+  if (err instanceof AuthError) {
+    return err;
+  }
+
+  if (err && typeof err === 'object' && 'message' in err) {
+    const message = String((err as { message?: unknown }).message || '');
+    if (message.toLowerCase().includes('already registered') ||
+        message.toLowerCase().includes('already exists')) {
+      return new AuthError(
+        'SIGNUP_FAILED',
+        'An account with this email already exists. Please sign in.'
+      );
+    }
+    if (message.toLowerCase().includes('invalid login credentials')) {
+      return new AuthError(
+        'SIGNIN_FAILED',
+        'Wrong email or password. Please try again.'
+      );
+    }
+    return new AuthError(fallbackCode, message || fallbackMessage);
+  }
+
+  return new AuthError(fallbackCode, fallbackMessage);
+}
+
 /* -------------------------------------------------- */
-/* AUTH SERVICE */
+/* AUTH SERVICE                                        */
 /* -------------------------------------------------- */
 
 const supabaseAuthService: AuthService = {
   /* ---------------------------------------------- */
-  /* SEND SUPABASE PHONE OTP */
+  /* REGISTER WITH EMAIL + PASSWORD                  */
   /* ---------------------------------------------- */
 
-  async sendOTP(phone: string): Promise<SendOTPResult> {
-    if (!validatePhone(phone)) {
+  async signUp(
+    email: string,
+    password: string,
+    fullName: string
+  ): Promise<UserProfile> {
+    if (!validateEmail(email)) {
+      throw new AuthError('INVALID_EMAIL', 'Please enter a valid email address.');
+    }
+
+    if (!validatePassword(password)) {
       throw new AuthError(
-        'INVALID_PHONE',
-        'Please enter a valid mobile number.'
+        'INVALID_PASSWORD',
+        `Password must be at least ${MIN_PASSWORD_LENGTH} characters.`
       );
     }
 
-    const normalized = normalizePhone(phone);
+    if (!validateName(fullName)) {
+      throw new AuthError('INVALID_NAME', 'Please enter your full name (at least 2 characters).');
+    }
 
     try {
-      const { error } = await supabase.auth.signInWithOtp({
-        phone: normalized,
-        options: { shouldCreateUser: true },
-      });
-
-      if (error) {
-        throw new AuthError('OTP_SEND_FAILED', error.message);
-      }
-
-      sessionStorage.setItem('agrivision_pending_phone', normalized);
-
-      return {
-        messageId: null,
-      };
-    } catch (err) {
-      if (err instanceof AuthError) {
-        throw err;
-      }
-
-      console.error('sendOTP error:', err);
-
-      throw new AuthError(
-        'NETWORK_ERROR',
-        'Network error. Please check your connection and try again.'
-      );
-    }
-  },
-
-  /* ---------------------------------------------- */
-  /* VERIFY SUPABASE PHONE OTP */
-  /* ---------------------------------------------- */
-
-  async verifyOTP(
-    phone: string,
-    otp: string,
-    fullName?: string
-  ): Promise<VerifyOTPResult> {
-    if (!otp || otp.length !== 6) {
-      throw new AuthError(
-        'OTP_VERIFY_FAILED',
-        'Please enter the 6-digit code.'
-      );
-    }
-
-    const normalized = normalizePhone(phone);
-
-    try {
-      const { data, error } = await supabase.auth.verifyOtp({
-        phone: normalized,
-        token: otp,
-        type: 'sms',
+      const { data, error } = await supabase.auth.signUp({
+        email: email.trim(),
+        password,
       });
 
       if (error || !data.user) {
-        throw new AuthError(
-          'OTP_VERIFY_FAILED',
-          error?.message || 'The verification code is invalid or expired.'
-        );
+        throw toAuthError(error, 'SIGNUP_FAILED', 'Unable to create your account. Please try again.');
       }
 
-      const userId = data.user.id;
-
-      /*
-       * Check whether this user already has a profile.
-       */
-      let profile = await fetchProfile(userId);
-
-      let isNewUser = false;
-
-      /*
-       * Create profile for first-time user.
-       */
-      if (!profile) {
-        isNewUser = true;
-
-        const name =
-          fullName?.trim() || 'Farmer';
-
-        if (fullName && !validateName(fullName)) {
-          throw new AuthError(
-            'INVALID_NAME',
-            'Please enter your full name (at least 2 characters).'
-          );
-        }
-
-        profile = await createProfile(
-          userId,
-          name,
-          normalized
-        );
-      }
-
-      /*
-       * Remove temporary phone information.
-       */
-      sessionStorage.removeItem(
-        'agrivision_pending_phone'
-      );
-
-      /*
-       * IMPORTANT:
-       * Return the profile directly to AppContext.
-       */
-      return {
-        user: profile,
-        isNewUser,
-      };
+      return await createProfile(data.user.id, fullName.trim(), email.trim());
     } catch (err) {
-      if (err instanceof AuthError) {
-        throw err;
-      }
-
-      console.error(
-        'OTP verification error:',
-        err
-      );
-
-      throw new AuthError(
-        'UNKNOWN',
-        'Unable to complete login. Please try again.'
-      );
+      throw toAuthError(err, 'UNKNOWN', 'Unable to create your account. Please try again.');
     }
   },
 
   /* ---------------------------------------------- */
-  /* GET CURRENT USER */
+  /* SIGN IN WITH EMAIL + PASSWORD                   */
+  /* ---------------------------------------------- */
+
+  async signIn(email: string, password: string): Promise<UserProfile> {
+    if (!validateEmail(email)) {
+      throw new AuthError('INVALID_EMAIL', 'Please enter a valid email address.');
+    }
+
+    if (!password) {
+      throw new AuthError('INVALID_PASSWORD', 'Please enter your password.');
+    }
+
+    try {
+      const { data, error } = await supabase.auth.signInWithPassword({
+        email: email.trim(),
+        password,
+      });
+
+      if (error || !data.user) {
+        throw toAuthError(error, 'SIGNIN_FAILED', 'Wrong email or password. Please try again.');
+      }
+
+      const profile = await fetchProfile(data.user.id);
+
+      if (!profile) {
+        return await createProfile(data.user.id, email.split('@')[0], email.trim());
+      }
+
+      return profile;
+    } catch (err) {
+      throw toAuthError(err, 'UNKNOWN', 'Unable to sign in. Please try again.');
+    }
+  },
+
+  /* ---------------------------------------------- */
+  /* GET CURRENT USER                                */
   /* ---------------------------------------------- */
 
   async getCurrentUser(): Promise<UserProfile | null> {
@@ -372,7 +312,7 @@ const supabaseAuthService: AuthService = {
   },
 
   /* ---------------------------------------------- */
-  /* UPDATE PROFILE */
+  /* UPDATE PROFILE                                  */
   /* ---------------------------------------------- */
 
   async updateProfile(
@@ -383,9 +323,6 @@ const supabaseAuthService: AuthService = {
     }
   ): Promise<UserProfile> {
     try {
-      /*
-       * Get the currently authenticated user.
-       */
       const authUser =
         await getAuthenticatedUser();
 
@@ -396,9 +333,6 @@ const supabaseAuthService: AuthService = {
         );
       }
 
-      /*
-       * Prepare only the fields that were supplied.
-       */
       const updateData: Record<string, string> = {};
 
       if (updates.fullName !== undefined) {
@@ -425,9 +359,6 @@ const supabaseAuthService: AuthService = {
           updates.location.trim();
       }
 
-      /*
-       * Make sure there is something to update.
-       */
       if (Object.keys(updateData).length === 0) {
         const existingProfile =
           await fetchProfile(authUser.id);
@@ -442,18 +373,12 @@ const supabaseAuthService: AuthService = {
         return existingProfile;
       }
 
-      /*
-       * Update the logged-in user's profile.
-       *
-       * RLS should ensure that a user can only
-       * update their own profile.
-       */
       const { data, error } = await supabase
         .from('profiles')
         .update(updateData)
         .eq('id', authUser.id)
         .select(
-          'id, full_name, phone, farm_name, location, created_at'
+          'id, full_name, phone, email, farm_name, location, created_at'
         )
         .single();
 
@@ -469,10 +394,6 @@ const supabaseAuthService: AuthService = {
         );
       }
 
-      /*
-       * Convert Supabase database format to
-       * the application's UserProfile format.
-       */
       return {
         id: data.id,
         fullName: data.full_name,
@@ -499,7 +420,7 @@ const supabaseAuthService: AuthService = {
   },
 
   /* ---------------------------------------------- */
-  /* LOGOUT */
+  /* LOGOUT                                          */
   /* ---------------------------------------------- */
 
   async logout(): Promise<void> {
@@ -514,14 +435,10 @@ const supabaseAuthService: AuthService = {
 
       throw error;
     }
-
-    sessionStorage.removeItem(
-      'agrivision_pending_phone'
-    );
   },
 
   /* ---------------------------------------------- */
-  /* AUTH STATE LISTENER */
+  /* AUTH STATE LISTENER                             */
   /* ---------------------------------------------- */
 
   onAuthStateChange(
@@ -534,32 +451,16 @@ const supabaseAuthService: AuthService = {
     } =
       supabase.auth.onAuthStateChange(
         (event, session) => {
-          /*
-           * Run asynchronously so Supabase's
-           * auth callback is not blocked.
-           */
           setTimeout(async () => {
-            /*
-             * ONLY an actual SIGNED_OUT event means
-             * that the user should be logged out.
-             */
             if (event === 'SIGNED_OUT') {
               callback(null);
               return;
             }
 
-            /*
-             * If there is no session, don't immediately
-             * treat it as logout during initialization.
-             */
             if (!session?.user) {
               return;
             }
 
-            /*
-             * Don't clear authentication just because
-             * the profile isn't available yet.
-             */
             try {
               const profile =
                 await fetchProfile(
@@ -574,15 +475,6 @@ const supabaseAuthService: AuthService = {
                 'Auth state profile error:',
                 error
               );
-
-              /*
-               * IMPORTANT:
-               * Do NOT callback(null) here.
-               *
-               * A temporary profile/database error
-               * should not send the user back to
-               * Sign Up.
-               */
             }
           }, 0);
         }

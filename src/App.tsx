@@ -1,7 +1,6 @@
 import { Sprout } from 'lucide-react';
 import { AppProvider, useApp } from '@/context/AppContext';
 import { WelcomeScreen } from '@/screens/WelcomeScreen';
-import { OtpScreen } from '@/screens/OtpScreen';
 import { HomeScreen } from '@/screens/HomeScreen';
 import { ScanScreen } from '@/screens/ScanScreen';
 import { ResultScreen } from '@/screens/ResultScreen';
@@ -16,7 +15,6 @@ import type { Screen } from '@/types';
 
 const SCREENS: Record<Screen, () => JSX.Element> = {
   welcome: WelcomeScreen,
-  otp: OtpScreen,
   home: HomeScreen,
   scan: ScanScreen,
   result: ResultScreen,
@@ -46,7 +44,7 @@ function AppContent() {
     );
   }
 
-   const screen = currentScreen === 'welcome' || currentScreen === 'otp' ? 'home' : currentScreen;
+  const screen = currentScreen;
 
   const ScreenComponent = SCREENS[screen];
   return <ScreenComponent />;

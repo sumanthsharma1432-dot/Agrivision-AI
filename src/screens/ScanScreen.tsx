@@ -6,6 +6,7 @@ import { BottomNav } from '@/components/ui/BottomNav';
 import { SeverityBadge } from '@/components/ui/SeverityBadge';
 import { detectionService, DetectionError } from '@/services/detectionService';
 import { createScan, updateFieldLastScan } from '@/services/scanService';
+import { CROP_OPTIONS } from '@/data/mockData';
 import type { DetectionResult } from '@/types';
 
 export function ScanScreen() {
@@ -54,11 +55,11 @@ export function ScanScreen() {
     if (cameraInputRef.current) cameraInputRef.current.value = '';
   };
 
-  const canAnalyze = pendingScanImage && pendingScanCrop && pendingScanField && !analyzing;
+  const canAnalyze = pendingScanImage && pendingScanCrop && !analyzing;
 
   const handleSelectField = (fieldId: string, fieldName: string, fieldCrop: string) => {
     setPendingScanField(fieldName);
-    setPendingScanFieldId(fieldId);
+    setPendingScanFieldId(fieldId || null);
     setPendingScanCrop(fieldCrop);
   };
 
@@ -224,10 +225,31 @@ export function ScanScreen() {
           className="hidden"
         />
 
-        {/* Field selection */}
+        {/* Crop selection (needed when no field is chosen) */}
+        <div>
+          <label className="label">Select Crop</label>
+          <div className="flex flex-wrap gap-2">
+            {CROP_OPTIONS.map((c) => (
+              <button
+                key={c.id}
+                onClick={() => setPendingScanCrop(c.name)}
+                className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium transition-all active:scale-95 ${
+                  pendingScanCrop === c.name
+                    ? 'bg-primary-600 text-white border-2 border-primary-600'
+                    : 'bg-white text-neutral-700 border border-neutral-200'
+                }`}
+              >
+                <span>{c.emoji}</span>
+                {c.name}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Field selection (optional) */}
         <div>
           <div className="flex items-center justify-between mb-2">
-            <label className="label mb-0">Select Field</label>
+            <label className="label mb-0">Select Field (optional)</label>
             <button
               onClick={() => navigate('fieldAdd')}
               className="text-xs font-semibold text-primary-600 flex items-center gap-0.5"
@@ -237,24 +259,23 @@ export function ScanScreen() {
             </button>
           </div>
 
+          {pendingScanFieldId && (
+            <button
+              onClick={() => handleSelectField('', '', '')}
+              className="text-xs font-medium text-neutral-500 underline mb-2"
+            >
+              Clear selected field
+            </button>
+          )}
+
           {fieldsLoading && fields.length === 0 ? (
             <div className="flex items-center justify-center p-6 rounded-xl bg-white border border-neutral-200">
               <p className="text-sm text-neutral-400">Loading fields...</p>
             </div>
           ) : fields.length === 0 ? (
-            <button
-              onClick={() => navigate('fieldAdd')}
-              className="w-full flex items-center gap-3 p-4 rounded-xl bg-primary-50 border border-primary-200 active:scale-[0.98] transition-transform text-left"
-            >
-              <div className="w-10 h-10 rounded-xl bg-primary-100 flex items-center justify-center shrink-0">
-                <Plus className="w-5 h-5 text-primary-600" />
-              </div>
-              <div className="flex-1">
-                <p className="text-sm font-semibold text-primary-700">No fields yet</p>
-                <p className="text-xs text-primary-500">Add a field before scanning</p>
-              </div>
-              <ChevronRight className="w-5 h-5 text-primary-400" />
-            </button>
+            <p className="text-xs text-neutral-400 px-1 py-2">
+              No fields yet — you can scan without one.
+            </p>
           ) : (
             <div className="space-y-2">
               {fields.map((field) => {
@@ -324,9 +345,9 @@ export function ScanScreen() {
 
         {!canAnalyze && !error && (
           <p className="text-center text-xs text-neutral-400">
-            {!pendingScanImage && 'Add an image, '}
-            {!pendingScanField && 'select a field, '}
-            {!pendingScanCrop && 'and select a crop to continue'}
+            {!pendingScanImage
+              ? 'Add an image to continue'
+              : 'Select a crop to continue'}
           </p>
         )}
       </div>

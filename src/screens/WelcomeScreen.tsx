@@ -1,15 +1,16 @@
 import { useState } from 'react';
-import { Sprout, User as UserIcon, Phone, ArrowRight, Loader2, AlertCircle } from 'lucide-react';
+import { Sprout, User as UserIcon, Mail, Lock, ArrowRight, Loader2, AlertCircle } from 'lucide-react';
 import { useApp } from '@/context/AppContext';
 import { authService, AuthError } from '@/services/authService';
 
 type Mode = 'login' | 'signup';
 
 export function WelcomeScreen() {
-  const { navigate, setPendingAuth, setAuthError, authError } = useApp();
+  const { navigate, setUser, refreshFields, refreshScans, authError, setAuthError } = useApp();
   const [mode, setMode] = useState<Mode>('login');
   const [fullName, setFullName] = useState('');
-  const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [localError, setLocalError] = useState('');
 
@@ -25,20 +26,26 @@ export function WelcomeScreen() {
       return;
     }
 
-    if (phone.replace(/[\s\-()]/g, '').length < 10) {
-      setLocalError('Please enter a valid 10-digit Indian mobile number.');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      setLocalError('Please enter a valid email address.');
+      return;
+    }
+
+    if (password.length < 6) {
+      setLocalError('Password must be at least 6 characters.');
       return;
     }
 
     setLoading(true);
     try {
-      await authService.sendOTP(phone);
-      setPendingAuth({
-        phone,
-        fullName: mode === 'signup' ? fullName.trim() : null,
-        isNewUser: mode === 'signup',
-      });
-      navigate('otp');
+      const user =
+        mode === 'signup'
+          ? await authService.signUp(email, password, fullName)
+          : await authService.signIn(email, password);
+
+      setUser(user);
+      await Promise.all([refreshFields(), refreshScans()]);
+      navigate('home');
     } catch (err) {
       if (err instanceof AuthError) {
         setLocalError(err.message);
@@ -96,8 +103,8 @@ export function WelcomeScreen() {
         </h2>
         <p className="text-sm text-neutral-500 mb-6">
           {mode === 'login'
-            ? 'Enter your mobile number to sign in'
-            : 'Enter your name and mobile number to register'}
+            ? 'Enter your email and password to sign in'
+            : 'Enter your name, email and a password to register'}
         </p>
 
         <form onSubmit={handleSubmit} className="space-y-4">
@@ -119,28 +126,33 @@ export function WelcomeScreen() {
           )}
 
           <div>
-            <label className="label">Mobile Number</label>
+            <label className="label">Email</label>
             <div className="relative">
-              <Phone className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-neutral-400" />
-              <span className="absolute left-12 top-1/2 -translate-y-1/2 text-neutral-500 font-medium text-sm">
-                +91
-              </span>
+              <Mail className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-neutral-400" />
               <input
-                type="tel"
-                value={phone}
-                onChange={(e) => {
-                  const val = e.target.value.replace(/\D/g, '').slice(0, 10);
-                  setPhone(val);
-                }}
-                placeholder="98765 43210"
-                className="input-field pl-20"
-                inputMode="numeric"
-                autoComplete="tel"
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="you@example.com"
+                className="input-field pl-12"
+                autoComplete="email"
               />
             </div>
-            <p className="text-xs text-neutral-400 mt-1.5">
-              We will send you a 6-digit verification code via SMS
-            </p>
+          </div>
+
+          <div>
+            <label className="label">Password</label>
+            <div className="relative">
+              <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-neutral-400" />
+              <input
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="At least 6 characters"
+                className="input-field pl-12"
+                autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+              />
+            </div>
           </div>
 
           {error && (
@@ -158,11 +170,11 @@ export function WelcomeScreen() {
             {loading ? (
               <>
                 <Loader2 className="w-5 h-5 animate-spin" />
-                Sending OTP...
+                Please wait...
               </>
             ) : (
               <>
-                {mode === 'login' ? 'Send Verification Code' : 'Request OTP'}
+                {mode === 'login' ? 'Sign In' : 'Create Account'}
                 <ArrowRight className="w-5 h-5" />
               </>
             )}

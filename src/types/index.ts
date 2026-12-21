@@ -1,6 +1,5 @@
 export type Screen =
   | 'welcome'
-  | 'otp'
   | 'home'
   | 'scan'
   | 'result'

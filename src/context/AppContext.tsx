@@ -292,8 +292,7 @@ export function AppProvider({
                */
               setCurrentScreen((current) => {
                 if (
-                  current === 'welcome' ||
-                  current === 'otp'
+                  current === 'welcome'
                 ) {
                   return 'home';
                 }
