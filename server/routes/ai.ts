@@ -46,9 +46,9 @@ const ALLOWED_IMAGE_TYPES = new Set([
   'image/webp',
   'image/gif',
 ]);
-const imageRequestTimes = new Map<string, number[]>();
-const IMAGE_RATE_LIMIT = 10;
-const IMAGE_RATE_WINDOW_MS = 15 * 60 * 1000;
+const requestTimes = new Map<string, number[]>();
+const RATE_LIMIT = 10;
+const RATE_WINDOW_MS = 15 * 60 * 1000;
 
 function requireConfiguredOrigin(req: Request, res: Response, next: () => void) {
   const configuredOrigins = (process.env.CORS_ORIGIN || '')
@@ -67,7 +67,7 @@ function requireConfiguredOrigin(req: Request, res: Response, next: () => void) 
   return next();
 }
 
-function limitImageRequests(
+function limitRequests(
   req: SupabaseAuthenticatedRequest,
   res: Response,
   next: () => void
@@ -81,23 +81,23 @@ function limitImageRequests(
   }
 
   const now = Date.now();
-  const recentRequests = (imageRequestTimes.get(userId) || []).filter(
-    (timestamp) => now - timestamp < IMAGE_RATE_WINDOW_MS
+  const recentRequests = (requestTimes.get(userId) || []).filter(
+    (timestamp) => now - timestamp < RATE_WINDOW_MS
   );
 
-  if (recentRequests.length >= IMAGE_RATE_LIMIT) {
+  if (recentRequests.length >= RATE_LIMIT) {
     const retryAfterSeconds = Math.ceil(
-      (IMAGE_RATE_WINDOW_MS - (now - recentRequests[0])) / 1000
+      (RATE_WINDOW_MS - (now - recentRequests[0])) / 1000
     );
     res.set('Retry-After', String(retryAfterSeconds));
     return res.status(429).json({
       error: 'Too Many Requests',
-      message: 'Image analysis request limit reached. Please try again later.',
+      message: 'Request limit reached. Please try again later.',
     });
   }
 
   recentRequests.push(now);
-  imageRequestTimes.set(userId, recentRequests);
+  requestTimes.set(userId, recentRequests);
   return next();
 }
 
@@ -124,7 +124,7 @@ aiRouter.post(
   '/analyze-image',
   requireConfiguredOrigin,
   requireSupabaseSession,
-  limitImageRequests,
+  limitRequests,
   async (req: SupabaseAuthenticatedRequest, res: Response) => {
   const body = req.body as ImageDetectionRequest | undefined;
   const image = typeof body?.image === 'string' ? body.image : undefined;
@@ -218,7 +218,12 @@ Rules:
   }
 );
 
-aiRouter.post('/diagnose-consult', async (req: Request, res: Response) => {
+aiRouter.post(
+  '/diagnose-consult',
+  requireConfiguredOrigin,
+  requireSupabaseSession,
+  limitRequests,
+  async (req: SupabaseAuthenticatedRequest, res: Response) => {
   try {
     const { crop_id, symptoms, field_conditions, disease_id }: DiagnosticRequest = req.body;
 
