@@ -23,9 +23,10 @@ async function startServer() {
   const PORT = Number(process.env.PORT || 3001);
 
   // 1. Cross-Origin Resource Sharing (CORS) for external frontend integration
+  // Fail closed: if CORS_ORIGIN is not configured, no browser origin is allowed.
   const allowedOrigins = process.env.CORS_ORIGIN
-    ? process.env.CORS_ORIGIN.split(',').map((o) => o.trim())
-    : true; // Allow all origins by default to support any frontend port/domain
+    ? process.env.CORS_ORIGIN.split(',').map((o) => o.trim()).filter(Boolean)
+    : [];
 
   app.use(
     cors({
@@ -42,12 +43,13 @@ async function startServer() {
       exposedHeaders: ['Content-Range', 'X-Total-Count']
     })
   );
-  app.options('*', cors());
+  app.options('*', cors({ origin: allowedOrigins, credentials: true }));
 
-  // 2. Body parsers with generous limit for high-res base64 crop images
-  app.use('/api/ai/analyze-image', express.json({ limit: '10mb' }));
-  app.use(express.json({ limit: '50mb' }));
-  app.use(express.urlencoded({ extended: true, limit: '50mb' }));
+  // 2. Body parsers: 12mb covers an 8 MB image after base64 encoding (~4/3 larger);
+  // everything else (JSON chat/field payloads) stays small.
+  app.use('/api/ai/analyze-image', express.json({ limit: '12mb' }));
+  app.use(express.json({ limit: '1mb' }));
+  app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 
   // 3. Health & API Documentation Endpoints
   app.get('/api/health', (req, res) => {

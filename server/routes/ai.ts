@@ -98,6 +98,15 @@ function limitRequests(
 
   recentRequests.push(now);
   requestTimes.set(userId, recentRequests);
+
+  if (requestTimes.size > 1000) {
+    for (const [id, times] of requestTimes) {
+      if (times.every((t) => now - t >= RATE_WINDOW_MS)) {
+        requestTimes.delete(id);
+      }
+    }
+  }
+
   return next();
 }
 
