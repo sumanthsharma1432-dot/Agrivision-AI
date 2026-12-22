@@ -19,12 +19,6 @@ import { authService } from '@/services/authService';
 import { fetchFields } from '@/services/fieldService';
 import { fetchScans } from '@/services/scanService';
 
-interface PendingAuth {
-  phone: string;
-  fullName: string | null;
-  isNewUser: boolean;
-}
-
 interface UpdateProfileInput {
   fullName?: string;
   farmName?: string;
@@ -42,9 +36,6 @@ interface AppContextValue {
   authLoading: boolean;
   authError: string | null;
   setAuthError: (err: string | null) => void;
-
-  pendingAuth: PendingAuth | null;
-  setPendingAuth: (val: PendingAuth | null) => void;
 
   /*
    * PROFILE
@@ -109,9 +100,6 @@ export function AppProvider({
 
   const [authError, setAuthError] =
     useState<string | null>(null);
-
-  const [pendingAuth, setPendingAuth] =
-    useState<PendingAuth | null>(null);
 
   const [scans, setScans] =
     useState<ScanRecord[]>([]);
@@ -382,8 +370,6 @@ export function AppProvider({
 
     setCurrentDetection(null);
 
-    setPendingAuth(null);
-
     setPendingScanImage(null);
 
     setPendingScanCrop('');
@@ -430,10 +416,6 @@ export function AppProvider({
         authError,
 
         setAuthError,
-
-        pendingAuth,
-
-        setPendingAuth,
 
         /*
          * PROFILE
