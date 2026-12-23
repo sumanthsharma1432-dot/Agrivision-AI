@@ -18,7 +18,7 @@ const SCREENS: Record<Screen, () => JSX.Element> = {
 function AppContent() {
   const { currentScreen } = useApp();
 
-  const ScreenComponent = SCREENS[currentScreen];
+  const ScreenComponent = SCREENS[currentScreen as Screen];
   return <ScreenComponent />;
 }
 

@@ -37,23 +37,23 @@ export async function analyzeImage(imageDataUrl: string, crop?: string): Promise
     );
   }
 
-  let data: AnalyzeResult | { error?: string; message?: string } | null = null;
+  let data: unknown = null;
   try {
     data = await response.json();
   } catch {
     throw new DetectionError('BAD_RESPONSE', 'Unexpected server response. Please try again.');
   }
 
+  const result = data as AnalyzeResult;
+
   if (!response.ok) {
-    const msg =
-      (data as { message?: string })?.message ||
-      'Unable to analyze this image. Please try again.';
+    const msg = result?.message || 'Unable to analyze this image. Please try again.';
     throw new DetectionError(`HTTP_${response.status}`, msg);
   }
 
-  if (data?.status !== 'IDENTIFIED' && data?.status !== 'UNABLE_TO_IDENTIFY') {
+  if (result?.status !== 'IDENTIFIED' && result?.status !== 'UNABLE_TO_IDENTIFY') {
     throw new DetectionError('BAD_RESPONSE', 'Unexpected server response. Please try again.');
   }
 
-  return data as AnalyzeResult;
+  return result;
 }
