@@ -3,14 +3,7 @@ export type Screen =
   | 'home'
   | 'scan'
   | 'result'
-  | 'history'
-  | 'treatment'
-  | 'ai'
-  | 'profile'
-  | 'fields'
-  | 'fieldAdd'
-  | 'fieldEdit'
-  | 'fieldDetails';
+  | 'history';
 
 export interface UserProfile {
   id: string;
@@ -19,18 +12,6 @@ export interface UserProfile {
   farmName: string | null;
   location: string | null;
   createdAt: string | null;
-}
-
-export interface FieldRecord {
-  id: string;
-  name: string;
-  crop: string;
-  latitude: number | null;
-  longitude: number | null;
-  locationName: string;
-  riskStatus: 'low' | 'moderate' | 'high' | 'unknown';
-  lastScanDate: string | null;
-  createdAt: string;
 }
 
 export interface ScanRecord {
@@ -60,12 +41,13 @@ export interface ChatMessage {
 export interface DetectionResult {
   scanId: string;
   crop: string;
+  cropType: string;
   disease: string;
+  description: string;
   confidence: number;
+  sureness: number;
   symptoms: string[];
-  fieldName: string | null;
-  fieldId: string | null;
+  prevention: string[];
   imageUrl: string | null;
   createdAt: string;
-  isMock: boolean;
 }

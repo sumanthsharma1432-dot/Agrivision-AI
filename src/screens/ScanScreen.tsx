@@ -1,11 +1,9 @@
 import { useState, useRef } from 'react';
-import { Camera, Image as ImageIcon, X, ScanLine, Leaf, MapPin, Plus, ChevronRight, RotateCw, Loader2, AlertCircle } from 'lucide-react';
+import { Camera, Image as ImageIcon, X, ScanLine, Leaf, RotateCw, Loader2, AlertCircle } from 'lucide-react';
 import { useApp } from '@/context/AppContext';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { BottomNav } from '@/components/ui/BottomNav';
-import { SeverityBadge } from '@/components/ui/SeverityBadge';
-import { detectionService, DetectionError } from '@/services/detectionService';
-import { createScan, updateFieldLastScan } from '@/services/scanService';
+import { analyzeImage, DetectionError } from '@/services/detectionService';
 import { CROP_OPTIONS } from '@/data/mockData';
 import type { DetectionResult } from '@/types';
 
@@ -16,15 +14,7 @@ export function ScanScreen() {
     setPendingScanImage,
     pendingScanCrop,
     setPendingScanCrop,
-    pendingScanField,
-    setPendingScanField,
-    pendingScanFieldId,
-    setPendingScanFieldId,
-    fields,
-    fieldsLoading,
     setCurrentDetection,
-    refreshScans,
-    refreshFields,
   } = useApp();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
@@ -34,9 +24,14 @@ export function ScanScreen() {
   const handleImageSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
+      if (file.size > 8 * 1024 * 1024) {
+        setError('Image is too large. Please use an image under 8 MB.');
+        return;
+      }
       const reader = new FileReader();
       reader.onloadend = () => {
         setPendingScanImage(reader.result as string);
+        setError('');
       };
       reader.readAsDataURL(file);
     }
@@ -55,13 +50,7 @@ export function ScanScreen() {
     if (cameraInputRef.current) cameraInputRef.current.value = '';
   };
 
-  const canAnalyze = pendingScanImage && pendingScanCrop && !analyzing;
-
-  const handleSelectField = (fieldId: string, fieldName: string, fieldCrop: string) => {
-    setPendingScanField(fieldName);
-    setPendingScanFieldId(fieldId || null);
-    setPendingScanCrop(fieldCrop);
-  };
+  const canAnalyze = pendingScanImage && !analyzing;
 
   const handleAnalyze = async () => {
     if (!canAnalyze) return;
@@ -69,52 +58,34 @@ export function ScanScreen() {
     setAnalyzing(true);
 
     try {
-      const detection = await detectionService.detectCropDisease(pendingScanImage!);
+      const result = await analyzeImage(pendingScanImage!, pendingScanCrop || undefined);
 
-      const severity: 'low' | 'moderate' | 'high' =
-        detection.disease.includes('Healthy') ? 'low' :
-        detection.confidence >= 85 ? 'high' :
-        detection.confidence >= 70 ? 'moderate' : 'low';
-
-      const scan = await createScan({
-        fieldId: pendingScanFieldId,
-        crop: detection.crop,
-        disease: detection.disease,
-        confidence: detection.confidence,
-        symptoms: detection.symptoms,
-        severity,
-        imageUrl: pendingScanImage,
-      });
-
-      if (pendingScanFieldId) {
-        await updateFieldLastScan(pendingScanFieldId, severity);
+      if (result.status !== 'IDENTIFIED') {
+        setError(result.message || 'Unable to identify this image. Please try a clearer plant photo.');
+        return;
       }
 
-      await refreshScans();
-      await refreshFields();
-
-      const result: DetectionResult = {
-        scanId: scan.id,
-        crop: detection.crop,
-        disease: detection.disease,
-        confidence: detection.confidence,
-        symptoms: detection.symptoms,
-        fieldName: pendingScanField,
-        fieldId: pendingScanFieldId,
-        imageUrl: scan.thumbnail ?? pendingScanImage,
+      const detection: DetectionResult = {
+        scanId: crypto.randomUUID(),
+        crop: result.crop || 'Unknown crop',
+        cropType: result.cropType || '',
+        disease: result.disease || '',
+        description: result.description || '',
+        confidence: result.confidence || 0,
+        sureness: result.sureness || 1,
+        symptoms: result.symptoms || [],
+        prevention: result.prevention || [],
+        imageUrl: pendingScanImage!,
         createdAt: new Date().toISOString(),
-        isMock: false,
       };
 
-      setCurrentDetection(result);
+      setCurrentDetection(detection);
       navigate('result');
     } catch (err) {
       setError(
         err instanceof DetectionError
           ? err.message
-          : err instanceof Error
-            ? err.message
-            : 'Unable to save the scan. Please try again.'
+          : 'Something went wrong. Please try again.'
       );
     } finally {
       setAnalyzing(false);
@@ -140,11 +111,6 @@ export function ScanScreen() {
         <p className="text-sm text-neutral-500 text-center max-w-xs">
           Our AI is examining the image for signs of disease. This usually takes a few seconds.
         </p>
-        <div className="flex gap-1.5 mt-6">
-          <span className="w-2 h-2 rounded-full bg-primary-400 animate-pulse" style={{ animationDelay: '0ms' }} />
-          <span className="w-2 h-2 rounded-full bg-primary-400 animate-pulse" style={{ animationDelay: '200ms' }} />
-          <span className="w-2 h-2 rounded-full bg-primary-400 animate-pulse" style={{ animationDelay: '400ms' }} />
-        </div>
       </div>
     );
   }
@@ -225,14 +191,14 @@ export function ScanScreen() {
           className="hidden"
         />
 
-        {/* Crop selection (needed when no field is chosen) */}
+        {/* Crop selection (optional) */}
         <div>
-          <label className="label">Select Crop</label>
+          <label className="label">Select Crop (optional)</label>
           <div className="flex flex-wrap gap-2">
             {CROP_OPTIONS.map((c) => (
               <button
                 key={c.id}
-                onClick={() => setPendingScanCrop(c.name)}
+                onClick={() => setPendingScanCrop(pendingScanCrop === c.name ? '' : c.name)}
                 className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium transition-all active:scale-95 ${
                   pendingScanCrop === c.name
                     ? 'bg-primary-600 text-white border-2 border-primary-600'
@@ -244,85 +210,6 @@ export function ScanScreen() {
               </button>
             ))}
           </div>
-        </div>
-
-        {/* Field selection (optional) */}
-        <div>
-          <div className="flex items-center justify-between mb-2">
-            <label className="label mb-0">Select Field (optional)</label>
-            <button
-              onClick={() => navigate('fieldAdd')}
-              className="text-xs font-semibold text-primary-600 flex items-center gap-0.5"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              Add Field
-            </button>
-          </div>
-
-          {pendingScanFieldId && (
-            <button
-              onClick={() => handleSelectField('', '', '')}
-              className="text-xs font-medium text-neutral-500 underline mb-2"
-            >
-              Clear selected field
-            </button>
-          )}
-
-          {fieldsLoading && fields.length === 0 ? (
-            <div className="flex items-center justify-center p-6 rounded-xl bg-white border border-neutral-200">
-              <p className="text-sm text-neutral-400">Loading fields...</p>
-            </div>
-          ) : fields.length === 0 ? (
-            <p className="text-xs text-neutral-400 px-1 py-2">
-              No fields yet — you can scan without one.
-            </p>
-          ) : (
-            <div className="space-y-2">
-              {fields.map((field) => {
-                const isSelected = pendingScanFieldId === field.id;
-                const lastScan = field.lastScanDate
-                  ? new Date(field.lastScanDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
-                  : 'No scans yet';
-                return (
-                  <button
-                    key={field.id}
-                    onClick={() => handleSelectField(field.id, field.name, field.crop)}
-                    className={`w-full flex items-center gap-3 p-3.5 rounded-xl text-left transition-all active:scale-[0.98] ${
-                      isSelected
-                        ? 'bg-primary-50 border-2 border-primary-500'
-                        : 'bg-white border border-neutral-200'
-                    }`}
-                  >
-                    <div
-                      className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
-                        isSelected ? 'bg-primary-100' : 'bg-neutral-100'
-                      }`}
-                    >
-                      <MapPin
-                        className={`w-5 h-5 ${
-                          isSelected ? 'text-primary-600' : 'text-neutral-400'
-                        }`}
-                      />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <p className={`text-sm font-semibold ${
-                        isSelected ? 'text-primary-700' : 'text-neutral-700'
-                      }`}>
-                        {field.name}
-                      </p>
-                      <p className="text-xs text-neutral-400">{field.crop} · {field.locationName}</p>
-                      <div className="flex items-center gap-2 mt-1">
-                        <span className="text-xs text-neutral-400">{lastScan}</span>
-                        {field.riskStatus !== 'unknown' && (
-                          <SeverityBadge severity={field.riskStatus} />
-                        )}
-                      </div>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          )}
         </div>
 
         {/* Error message */}
@@ -345,9 +232,7 @@ export function ScanScreen() {
 
         {!canAnalyze && !error && (
           <p className="text-center text-xs text-neutral-400">
-            {!pendingScanImage
-              ? 'Add an image to continue'
-              : 'Select a crop to continue'}
+            Add an image to continue
           </p>
         )}
       </div>

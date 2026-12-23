@@ -1,27 +1,19 @@
-import { Home, ScanLine, MapPin, History, User } from 'lucide-react';
+import { Home, ScanLine, History } from 'lucide-react';
 import { useApp } from '@/context/AppContext';
 import type { Screen } from '@/types';
 
 const NAV_ITEMS: { screen: Screen; label: string; icon: typeof Home }[] = [
   { screen: 'home', label: 'Home', icon: Home },
   { screen: 'scan', label: 'Scan', icon: ScanLine },
-  { screen: 'fields', label: 'Fields', icon: MapPin },
   { screen: 'history', label: 'History', icon: History },
-  { screen: 'profile', label: 'Profile', icon: User },
 ];
 
 export function BottomNav() {
   const { currentScreen, navigate } = useApp();
 
   const isActive = (screen: Screen) => {
-    if (screen === 'home') return currentScreen === 'home';
     if (screen === 'scan') return currentScreen === 'scan' || currentScreen === 'result';
-    if (screen === 'fields')
-      return currentScreen === 'fields' || currentScreen === 'fieldAdd' || currentScreen === 'fieldEdit' || currentScreen === 'fieldDetails';
-    if (screen === 'history') return currentScreen === 'history' || currentScreen === 'treatment';
-    if (screen === 'profile') return currentScreen === 'profile';
-    if (screen === 'ai') return currentScreen === 'ai';
-    return false;
+    return currentScreen === screen;
   };
 
   return (

@@ -1,82 +1,59 @@
-import { supabase } from '@/lib/supabase';
-
-export interface DetectionResult {
-  crop: string;
-  disease: string;
-  confidence: number;
-  symptoms: string[];
+export interface AnalyzeResult {
+  status: 'IDENTIFIED' | 'UNABLE_TO_IDENTIFY';
+  crop?: string;
+  cropType?: string;
+  disease?: string;
+  description?: string;
+  confidence?: number;
+  sureness?: number;
+  symptoms?: string[];
+  prevention?: string[];
+  message?: string;
 }
 
 export class DetectionError extends Error {
-  constructor(message: string) {
+  code: string;
+
+  constructor(code: string, message: string) {
     super(message);
+    this.code = code;
     this.name = 'DetectionError';
   }
 }
 
-export interface DetectionService {
-  detectCropDisease(image: string): Promise<DetectionResult>;
-}
+export async function analyzeImage(imageDataUrl: string, crop?: string): Promise<AnalyzeResult> {
+  let response: Response;
 
-interface ImageAnalysisResponse {
-  status?: 'IDENTIFIED' | 'UNABLE_TO_IDENTIFY';
-  message?: string;
-  crop?: string;
-  disease?: string;
-  confidence?: number;
-  symptoms?: string[];
-}
-
-const detectionService: DetectionService = {
-  async detectCropDisease(image: string): Promise<DetectionResult> {
-    const {
-      data: { session },
-    } = await supabase.auth.getSession();
-
-    if (!session?.access_token) {
-      throw new DetectionError('You must be signed in to analyze an image.');
-    }
-
-    const response = await fetch('/api/ai/analyze-image', {
+  try {
+    response = await fetch('/api/ai/analyze-image', {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${session.access_token}`,
-      },
-      body: JSON.stringify({ image }),
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ image: imageDataUrl, crop: crop || undefined }),
     });
+  } catch {
+    throw new DetectionError(
+      'NETWORK',
+      'No internet connection. Please check your network and try again.'
+    );
+  }
 
-    let data: ImageAnalysisResponse;
-    try {
-      data = (await response.json()) as ImageAnalysisResponse;
-    } catch {
-      throw new DetectionError('Unable to identify the image. Please try again.');
-    }
+  let data: AnalyzeResult | { error?: string; message?: string } | null = null;
+  try {
+    data = await response.json();
+  } catch {
+    throw new DetectionError('BAD_RESPONSE', 'Unexpected server response. Please try again.');
+  }
 
-    if (!response.ok) {
-      throw new DetectionError(
-        data.message || 'Image analysis is temporarily unavailable.'
-      );
-    }
+  if (!response.ok) {
+    const msg =
+      (data as { message?: string })?.message ||
+      'Unable to analyze this image. Please try again.';
+    throw new DetectionError(`HTTP_${response.status}`, msg);
+  }
 
-    if (
-      data.status !== 'IDENTIFIED' ||
-      !data.crop ||
-      !data.disease ||
-      typeof data.confidence !== 'number'
-    ) {
-      throw new DetectionError(
-        data.message || 'Unable to identify this image. Please upload a clear photo of a plant.'
-      );
-    }
+  if (data?.status !== 'IDENTIFIED' && data?.status !== 'UNABLE_TO_IDENTIFY') {
+    throw new DetectionError('BAD_RESPONSE', 'Unexpected server response. Please try again.');
+  }
 
-    return {
-      crop: data.crop,
-      disease: data.disease,
-      confidence: data.confidence,
-      symptoms: Array.isArray(data.symptoms) ? data.symptoms : [],
-    };
-  },
-};
-
-export { detectionService };
+  return data as AnalyzeResult;
+}
