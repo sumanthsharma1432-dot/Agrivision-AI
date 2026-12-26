@@ -80,6 +80,42 @@ export function ScanScreen() {
       };
 
       setCurrentDetection(detection);
+
+      // Save to session storage demo history
+      try {
+        let history: Array<{
+          id: string;
+          crop: string;
+          cropType: string;
+          disease: string;
+          description: string;
+          sureness: number;
+          symptoms: string[];
+          prevention: string[];
+          date: string;
+          imageUrl: string | null;
+        }> = sessionStorage.getItem('agrivision_demo_history')
+          ? JSON.parse(sessionStorage.getItem('agrivision_demo_history')!)
+          : [];
+        const newItem = {
+          id: detection.scanId,
+          crop: detection.crop,
+          cropType: detection.cropType,
+          disease: detection.disease,
+          description: detection.description,
+          sureness: detection.sureness,
+          symptoms: detection.symptoms,
+          prevention: detection.prevention,
+          date: detection.createdAt,
+          imageUrl: null,
+        };
+        history.unshift(newItem); // newest first
+        history = history.slice(0, 20); // max 20 items
+        sessionStorage.setItem('agrivision_demo_history', JSON.stringify(history));
+      } catch {
+        // storage error — do not stop the scan
+      }
+
       navigate('result');
     } catch (err) {
       setError(

@@ -7,6 +7,9 @@ const apiTarget = process.env.VITE_API_URL || 'http://localhost:3001';
 // https://vitejs.dev/config/
 export default defineConfig({
   plugins: [react()],
+  build: {
+    outDir: 'dist/client',
+  },
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),

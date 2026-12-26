@@ -55,9 +55,6 @@ export function ResultScreen() {
                 {d.cropType}
               </span>
             )}
-            <span className="px-3 py-1 rounded-full bg-neutral-100 text-neutral-700 text-xs font-medium">
-              {d.confidence}% visual match
-            </span>
           </div>
 
           {d.description && (

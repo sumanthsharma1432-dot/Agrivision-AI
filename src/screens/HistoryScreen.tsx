@@ -11,8 +11,12 @@ export function HistoryScreen() {
       return JSON.parse(sessionStorage.getItem('agrivision_demo_history') || '[]') as {
         id: string;
         crop: string;
+        cropType: string;
         disease: string;
+        description: string;
         sureness: number;
+        symptoms: string[];
+        prevention: string[];
         date: string;
         imageUrl: string | null;
       }[];
@@ -49,13 +53,13 @@ export function HistoryScreen() {
                 setCurrentDetection({
                   scanId: item.id,
                   crop: item.crop,
-                  cropType: '',
+                  cropType: item.cropType || '',
                   disease: item.disease,
-                  description: '',
+                  description: item.description || '',
                   confidence: 0,
                   sureness: item.sureness,
-                  symptoms: [],
-                  prevention: [],
+                  symptoms: item.symptoms || [],
+                  prevention: item.prevention || [],
                   imageUrl: item.imageUrl,
                   createdAt: item.date,
                 });

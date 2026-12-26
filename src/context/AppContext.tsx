@@ -20,7 +20,7 @@ const AppContext = createContext<AppContextValue | null>(null);
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const [currentScreen, setCurrentScreen] = useState('welcome');
-  const [screenHistory, setScreenHistory] = useState<string[]>([]);
+  const [, setScreenHistory] = useState<string[]>([]);
   const [pendingScanImage, setPendingScanImage] = useState<string | null>(null);
   const [pendingScanCrop, setPendingScanCrop] = useState('');
   const [currentDetection, setCurrentDetection] = useState<DetectionResult | null>(null);

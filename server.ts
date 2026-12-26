@@ -1,6 +1,7 @@
 import express from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
+import path from 'node:path';
 
 import { aiRouter } from './server/routes/ai.ts';
 
@@ -8,6 +9,7 @@ async function startServer() {
   dotenv.config({ path: '.env.local' });
   dotenv.config();
   const app = express();
+  app.set('trust proxy', 1);
   const PORT = Number(process.env.PORT || 3001);
 
   // Fail closed: only origins listed in CORS_ORIGIN (comma-separated) may call the API.
@@ -33,6 +35,8 @@ async function startServer() {
   });
 
   app.use('/api/ai', aiRouter);
+
+  app.use(express.static(path.join(process.cwd(), 'dist/client')));
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`[CareCrop] AI server running on http://0.0.0.0:${PORT}`);

@@ -1,4 +1,3 @@
-import { Sprout } from 'lucide-react';
 import { AppProvider, useApp } from '@/context/AppContext';
 import { WelcomeScreen } from '@/screens/WelcomeScreen';
 import { HomeScreen } from '@/screens/HomeScreen';
